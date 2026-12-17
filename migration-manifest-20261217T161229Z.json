@@ -1,0 +1,12 @@
+{
+  "exported_at_utc": "20261217T161229Z",
+  "snapshot_counts": {
+    "profiles": 4,
+    "accounts": 4,
+    "reservations": 6,
+    "dw_tenant_person_links": 0
+  },
+  "encrypted_file": "fieldbot-private-20261217T161229Z.fbmig",
+  "sha256": "929ff1fc7bb21839a916ca2efeac6afd21ffc895dce507f39b1a58804849a853",
+  "note": "Initial export is a snapshot; stop the old bot and re-export for final cutover."
+}
