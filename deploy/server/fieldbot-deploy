@@ -1,0 +1,75 @@
+#!/bin/sh
+# Production deploy for fieldbot, run on the server.
+#
+# Installed as /usr/local/bin/fieldbot-deploy and bound to the CI SSH key with a forced command:
+#   restrict,command="/usr/local/bin/fieldbot-deploy" ssh-ed25519 AAAA... fieldbot-ci
+# so the key can do nothing but deploy a commit that is already on origin/main.
+# The installed copy is what runs: a push cannot change it. After editing this file, reinstall it:
+#   install -m 0755 /opt/fieldbot/deploy/server/fieldbot-deploy /usr/local/bin/fieldbot-deploy
+#
+# Steps: fetch -> check the commit is on main -> backup (deploy/backup.sh) -> keep the running image
+# as :previous -> build -> recreate app -> wait healthy -> read-only smoke check.
+# Any failure after the checkout restores the previous commit and image.
+set -eu
+
+APP_DIR=/opt/fieldbot
+LOCK=/run/lock/fieldbot-deploy.lock
+IMAGE=fieldbot-server
+
+sha=${1:-${SSH_ORIGINAL_COMMAND:-}}
+case "$sha" in
+  *[!0-9a-f]*|'') echo "usage: fieldbot-deploy <40-hex commit sha>" >&2; exit 2 ;;
+esac
+[ ${#sha} -eq 40 ] || { echo "commit sha must be 40 hex characters" >&2; exit 2; }
+
+exec 9>"$LOCK"
+flock -n 9 || { echo "another deploy is running" >&2; exit 75; }
+
+cd "$APP_DIR"
+log() { printf '%s %s\n' "$(date -u +%H:%M:%SZ)" "$*"; }
+
+log "fetching origin/main"
+git fetch --quiet origin main
+git cat-file -e "$sha^{commit}" 2>/dev/null || { echo "commit $sha not found on origin" >&2; exit 3; }
+git merge-base --is-ancestor "$sha" origin/main || { echo "commit $sha is not on main" >&2; exit 3; }
+
+prev_sha=$(git rev-parse HEAD)
+if [ "$prev_sha" = "$sha" ] && docker compose ps --status running --quiet app | grep -q .; then
+  log "already at $sha and running; nothing to do"
+  exit 0
+fi
+
+log "backup before deploy"
+sh deploy/backup.sh
+
+docker image inspect "$IMAGE:current" >/dev/null 2>&1 && docker image tag "$IMAGE:current" "$IMAGE:previous"
+
+rollback() {
+  status=$?
+  trap - EXIT
+  [ "$status" -eq 0 ] && return 0
+  log "deploy failed (exit $status); rolling back to $prev_sha"
+  git reset --quiet --hard "$prev_sha" || true
+  if docker image inspect "$IMAGE:previous" >/dev/null 2>&1; then
+    docker image tag "$IMAGE:previous" "$IMAGE:current"
+  fi
+  docker compose up -d --force-recreate --wait app || log "ROLLBACK FAILED: app is not healthy, check 'docker compose logs app'"
+  exit "$status"
+}
+trap rollback EXIT
+
+log "checking out $sha (was $prev_sha)"
+git reset --quiet --hard "$sha"
+
+log "building image"
+docker compose build --quiet app
+
+log "recreating app"
+docker compose up -d --force-recreate --wait --wait-timeout 120 app
+
+log "smoke check"
+docker compose exec -T app python deploy/smoke.py --base-url http://127.0.0.1:3100 \
+  --day "$(TZ=Europe/Moscow date +%F)" --authenticated
+
+trap - EXIT
+log "deployed $sha"

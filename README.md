@@ -1,5 +1,27 @@
 # Перенос «Винолог»: бот и миниаппа
 
+## Деплой (GitHub Actions)
+
+Каждый push в `main` запускает `.github/workflows/deploy.yml`: тесты, проверочную сборку Docker и затем деплой на сервер по SSH. Pull request проходит только тесты и сборку.
+
+На сервере ключ CI привязан к принудительной команде `/usr/local/bin/fieldbot-deploy` (копия — `deploy/server/fieldbot-deploy`). Ключ умеет только одно: развернуть коммит, который уже есть в `main`. Скрипт:
+
+1. делает `git fetch` в `/opt/fieldbot` и проверяет, что коммит принадлежит `main`;
+2. запускает `deploy/backup.sh` (короткая остановка app);
+3. сохраняет текущий образ как `fieldbot-server:previous`, собирает новый и пересоздаёт только `app`;
+4. ждёт healthcheck и выполняет read-only smoke;
+5. при любой ошибке возвращает прежний коммит и образ.
+
+Секреты репозитория: `DEPLOY_HOST`, `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`. Данные (`data/`), секреты (`secrets/`), `.env` и `backups/` живут только на сервере и в Git не попадают.
+
+Изменение `deploy/server/fieldbot-deploy` вступает в силу только после ручной переустановки на сервере:
+
+```sh
+install -m 0755 /opt/fieldbot/deploy/server/fieldbot-deploy /usr/local/bin/fieldbot-deploy
+```
+
+**Отличие от исходного комплекта:** порты 80/443 на сервере занимает общий nginx, поэтому Caddy убран из `compose.yaml`; app опубликован на `127.0.0.1:3100`, а HTTPS и закрытие служебных путей выполняет `deploy/nginx/fieldbot.conf`. Домен проксируется через Cloudflare.
+
 Комплект подготовлен для Linux VPS с Docker Engine и Docker Compose v2. Это перенос текущего пилота, а не утверждение о полной готовности сервиса к промышленной эксплуатации.
 
 ## Что входит

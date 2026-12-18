@@ -1,0 +1,8 @@
+.env
+secrets/
+data/
+backups/
+*.key
+*.fbmig
+__pycache__/
+*.orig

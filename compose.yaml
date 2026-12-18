@@ -1,0 +1,35 @@
+name: fieldbot
+services:
+  app:
+    build: .
+    image: fieldbot-server:current
+    restart: unless-stopped
+    init: true
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?Set APP_DOMAIN}
+      MINIAPP_BACKGROUND: ${MINIAPP_BACKGROUND:-0}
+      TZ: Europe/Moscow
+    secrets:
+      - runtime
+    ports:
+      - '127.0.0.1:3100:3100'
+    volumes:
+      - ./data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    stop_grace_period: 30s
+    healthcheck:
+      test: [CMD, python, -c, "import json,urllib.request; assert json.load(urllib.request.urlopen('http://127.0.0.1:3100/api/health',timeout=3))['status']=='ok'"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: '3'}
+secrets:
+  runtime:
+    file: ./secrets/runtime.json

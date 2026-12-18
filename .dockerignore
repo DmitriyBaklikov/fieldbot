@@ -1,0 +1,10 @@
+*
+!Dockerfile
+!requirements.lock.txt
+!pyproject.toml
+!fieldbot/
+!fieldbot/**
+!deploy/
+!deploy/**
+**/__pycache__
+**/*.pyc
