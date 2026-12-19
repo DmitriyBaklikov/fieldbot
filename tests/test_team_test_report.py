@@ -26,7 +26,7 @@ class TeamReportTests(unittest.TestCase):
 
     def test_chief_sends_both_without_money_and_repeat_does_not_send(self):
         data=self.prepare()
-        with patch('fieldbot.miniapp.digital_winery.DigitalWinery.daily',return_value=data), patch('fieldbot.miniapp.team_test_report.Telegram') as telegram:
+        with patch('fieldbot.miniapp.digital_winery.DigitalWinery.report_daily',return_value=data), patch('fieldbot.miniapp.team_test_report.Telegram') as telegram:
             telegram.return_value.call.return_value={'title':'Test group'}
             telegram.return_value.send.return_value={'message_id':9,'chat':{'id':-123}}
             first=self.client.post('/api/test-team-report',json={'day':self.today},headers=self.auth['chief'])
@@ -39,7 +39,7 @@ class TeamReportTests(unittest.TestCase):
 
     def test_uncertain_send_is_not_repeated(self):
         data=self.prepare()
-        with patch('fieldbot.miniapp.digital_winery.DigitalWinery.daily',return_value=data), patch('fieldbot.miniapp.team_test_report.Telegram') as telegram:
+        with patch('fieldbot.miniapp.digital_winery.DigitalWinery.report_daily',return_value=data), patch('fieldbot.miniapp.team_test_report.Telegram') as telegram:
             telegram.return_value.call.return_value={'title':'Test group'}
             telegram.return_value.send.side_effect=TelegramError('sendMessage',0)
             first=self.client.post('/api/test-team-report',json={'day':self.today},headers=self.auth['chief'])
