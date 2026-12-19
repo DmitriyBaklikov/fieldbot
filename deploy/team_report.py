@@ -27,7 +27,7 @@ def main():
     secret=json.loads(Path('/run/secrets/runtime').read_text())
     db_path='/data/miniapp.sqlite3'
     dw=DigitalWineryGroup(secret['MINIAPP_DW_REPORTS_BASE'],secret['MINIAPP_DW_REPORTS_TOKEN'],'56,57',db_path)
-    data=dw.daily(args.day);body=build(args.day,data)
+    data=dw.report_daily(args.day);body=build(args.day,data)
     if not args.send:
         print(body);print('\nPreview only: nothing sent.');return
     assert len(body)<=4096,'Report too long; do not send a partial report'
