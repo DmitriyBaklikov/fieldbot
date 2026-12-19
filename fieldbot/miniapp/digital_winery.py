@@ -98,6 +98,14 @@ class DigitalWinery:
              'full_name':p['full_name'],'hectares':p['hectares'],'amount':None}
             for p in people]}
 
+    def report_daily(self, day):
+        people = self.people(day)
+        total = sum((Decimal(p['hectares']) for p in people), Decimal())
+        return {'date': day, 'source': 'digital_winery_timesheet',
+                'tenant_id': self.tenant,
+                'tenant_name': TENANT_NAMES.get(self.tenant, self.tenant),
+                'people': people, 'totals': {'passed_hectares': str(total)}}
+
 
 TENANT_NAMES = {'56':'Наш Крым','57':'Жемчужина'}
 
@@ -131,8 +139,14 @@ class DigitalWineryGroup:
                 for key in ('passed_hectares','accepted_hectares','pending_hectares')}
         return {'date':day,'source':'digital_winery','wineries':wineries,'totals':totals}
 
+    def report_daily(self, day):
+        wineries = [client.report_daily(day) for client in self.clients]
+        total = sum((Decimal(w['totals']['passed_hectares']) for w in wineries), Decimal())
+        return {'date': day, 'source': 'digital_winery_timesheet',
+                'wineries': wineries, 'totals': {'passed_hectares': str(total)}}
+
     def timesheet(self,day):
-        data=self.daily(day)
+        data=self.report_daily(day)
         with open_db(self.db_path) as db:
             bindings={(r['tenant_id'],r['dw_person_id']):dict(r) for r in db.execute(
                 'SELECT l.tenant_id,l.dw_person_id,p.vinolog_id,p.full_name '

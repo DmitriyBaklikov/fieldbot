@@ -639,7 +639,7 @@ def create_app(config=None):
     @app.get('/api/v1/dw/production',tags=['Digital Winery'])
     def dw_daily_production(day: str,access=Depends(dw_access)):
         crew.shift_date(day)
-        return real_dw.daily(day)
+        return real_dw.report_daily(day)
 
     @app.get('/api/dw/people',tags=['Digital Winery'])
     def dw_people(day: str,owner=Depends(chief)):

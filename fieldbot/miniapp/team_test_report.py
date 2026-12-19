@@ -33,7 +33,7 @@ def send_test(db,config,dw,day,actor):
             return {'status':record['status'],'message_id':record.get('message_id'),'duplicate':True}
     previous=existing()
     if previous:return previous
-    data=dw.daily(day)
+    data=dw.report_daily(day)
     if not any(w['people'] for w in data['wineries']):raise HTTPException(409,'В обеих винодельнях нет строк выработки за эту дату')
     text=build(day,data)
     if len(text)>4096:raise HTTPException(409,'Отчёт слишком длинный для одного сообщения')

@@ -126,9 +126,9 @@ def render(day, revision, role, snapshot, subject=None):
         lines.append(subtotal)
     if snapshot.get('tenant_totals') and role!='worker':
         for winery in snapshot['tenant_totals']:
-            lines.append(winery['tenant_name']+' · точный итог DW — '+str(winery['passed_hectares']).replace('.',',')+' га')
+            lines.append(winery['tenant_name']+' · итог табеля DW — '+str(winery['passed_hectares']).replace('.',',')+' га')
     if snapshot.get('personal_precision'):
-        lines.append('Индивидуальные гектары округлены в табеле DW; точные итоги показаны отдельно.')
+        lines.append('Итоги рассчитаны из строк табеля DW.')
     if not complete:
         lines.append('Часть данных ещё ожидается.')
     body = '\n'.join(lines)
