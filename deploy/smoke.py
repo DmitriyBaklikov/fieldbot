@@ -10,7 +10,8 @@ def main():
     args=parser.parse_args();base=(args.base_url or 'https://'+os.environ['APP_DOMAIN']).rstrip('/')
     secret=json.loads(Path('/run/secrets/runtime').read_text()) if args.authenticated or args.dw else {}
     def request(path,token=''):
-        headers={'Authorization':'Bearer '+token} if token else {}
+        headers={'Accept':'application/json','User-Agent':'FieldbotSmoke/1.0'}
+        if token:headers['Authorization']='Bearer '+token
         try:
             with urlopen(Request(base+path,headers=headers),timeout=40) as response:return response.status,json.load(response)
         except HTTPError as error:return error.code,None

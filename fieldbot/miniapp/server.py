@@ -62,6 +62,9 @@ class Registration(BaseModel):
 class Code(BaseModel):
     code: str = Field(min_length=10,max_length=100)
 
+class TestTeamReport(BaseModel):
+    day: str = Field(pattern=r'^\d{4}-\d{2}-\d{2}$')
+
 class DayUpdate(BaseModel):
     state: Literal['open','closed']
 
@@ -412,6 +415,14 @@ def create_app(config=None):
         return {'token':sessions.issue(*who),'start':start,'me':current,
                 'calendar':calendar(who=who,db=db) if person else None,
                 'foremen':foremen(owner=person,db=db) if person and person['role']=='chief' else []}
+
+    @app.post('/api/test-team-report')
+    def test_team_report(data: TestTeamReport, owner=Depends(chief), db=Depends(database)):
+        from .team_test_report import send_test
+        crew.shift_date(data.day)
+        if data.day > now().date().isoformat():
+            raise HTTPException(409,'Выберите сегодняшнюю или прошедшую дату')
+        return send_test(db,config,real_dw,data.day,owner['id'])
 
     @app.get('/api/team')
     def team(owner=Depends(chief),db=Depends(database)):

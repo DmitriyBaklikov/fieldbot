@@ -236,6 +236,7 @@ function teamView() {
 }
 function profileView() {
   return hero('Профиль',state.me.profile.full_name+' · '+roles[state.me.profile.role])+
+    (isChief()?`<section class="card" style="margin-top:13px"><h2>Тестовый отчёт в чат</h2><p class="muted">Обе винодельни, без оплаты. Сообщение будет помечено как тестовое.</p><form id="test-team-report"><label class="field">Дата<input name="day" type="date" required max="${today()}" value="${esc(state.reportDate||today())}"></label><button class="btn primary">Отправить тестовый отчёт</button></form>${state.testReportResult?`<p role="status">${esc(state.testReportResult)}</p>`:''}</section>`:'')+
     `<section class="card" style="margin-top:13px"><h2>Telegram и MAX — один профиль</h2><p class="muted">Откройте бота во втором мессенджере и выберите «Связать по номеру телефона». Затем подтвердите запрос здесь. Код не нужен.</p>
     ${action('Обновить запросы','phone-refresh','quiet')}
     <div class="list">${state.phoneLinks.map(item=>`<div class="list-row"><div><strong>${esc(item.platform==='telegram'?'Telegram':'MAX')}</strong><small>Аккаунт ${esc(item.remote_id)}</small></div><div class="actions">${action('Это мой аккаунт','phone-approve','primary',`data-id="${item.id}"`)}${action('Отклонить','phone-reject','danger',`data-id="${item.id}"`)}</div></div>`).join('')||'<p class="muted">Нет запросов на привязку.</p>'}</div></section>`+
@@ -362,6 +363,13 @@ root.addEventListener('submit',event=>{
   event.preventDefault();
   const data=Object.fromEntries(new FormData(event.target));
   perform(event.submitter,async()=>{
+    if(event.target.id==='test-team-report'){
+      state.reportDate=data.day;
+      if(!await ask('Отправить тестовый отчёт?','Дата: '+data.day+'. Данные обеих виноделен будут отправлены в настроенный чат без денег.','Отправить'))return;
+      const result=await api('/test-team-report','POST',{day:data.day});
+      const labels={sent:'Отчёт отправлен в чат.',sending:'Отправка уже выполняется.',uncertain:'Результат отправки неизвестен. Проверьте чат; автоматический повтор отключён.',rejected:'Telegram отклонил сообщение. Проверьте права бота.'};
+      state.testReportResult=(result.duplicate?'Повторная отправка не выполнена. ':'')+(labels[result.status]||result.status);render();return;
+    }
     if(event.target.id==='shift-details'){
       await api('/shifts/'+selected().date+'/details','PUT',data);state.editShift=false;await loadPage();toast('Информация о смене сохранена');return;
     }
