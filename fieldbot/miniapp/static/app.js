@@ -85,7 +85,7 @@ async function loadMe() {
 async function demo(role) {
   const session=await api(role==='guest'?'/demo/guest':'/demo/session/'+role,'POST');
   state.token=session.token;
-  state.page='calendar';state.move=null;state.links=null;state.reportDate=null;state.invite='';state.editForeman=null;state.personalInbox=null;
+  state.dwLinks=null;state.dwTenant=null;state.dwCandidates=[];state.personalReportResult='';state.page='calendar';state.move=null;state.links=null;state.reportDate=null;state.invite='';state.editForeman=null;state.personalInbox=null;
   await loadMe();
 }
 function shell(content) {
@@ -225,17 +225,27 @@ function linksView() {
     ${state.me.demo&&links.kind==='subscription'?action('Подключить тестового заказчика','demo-client','primary'):''}</div></div>`;
 }
 function teamView() {
+  if(state.dwLinks)return dwLinksView();
   return hero('Команда','Участники, роли и приглашения в бригаду.')+
   `<section class="card" style="margin-bottom:16px"><div class="section-head"><h2>Участники команды</h2>${action('Обновить','team-refresh','quiet')}</div>
-  <p class="muted">Главный бригадир может повышать участников. Новый главный бригадир также сможет управлять ролями команды.</p>
-  <div class="list">${state.team.map(p=>`<div class="list-row"><div><strong>${esc(p.full_name)}${p.id===state.me.profile.id?' (вы)':''}</strong><small>${roles[p.role]} · № ${p.id}</small></div>
-  <div class="actions">${p.role==='worker'?action('Сделать бригадиром','team-role','quiet',`data-id="${p.id}" data-role="foreman"`):''}
+  <p class="muted">Главный бригадир может повышать участников. Новый главный бригадир также сможет управлять ролями команды.</p><label class="field">Найти работника<input id="team-search" type="search" placeholder="Имя работника"></label>
+  <div class="list">${state.team.map(p=>`<div class="list-row" data-team-search="${esc(p.full_name.toLowerCase())}"><div><strong>${esc(p.full_name)}${p.id===state.me.profile.id?' (вы)':''}</strong><small>${roles[p.role]} · № ${p.id}</small></div>
+  <div class="actions">${action('Привязки к DW','dw-open','quiet',`data-id="${p.id}"`)}${p.role==='worker'?action('Сделать бригадиром','team-role','quiet',`data-id="${p.id}" data-role="foreman"`):''}
   ${p.role!=='chief'?action('Сделать главным','team-role','quiet',`data-id="${p.id}" data-role="chief"`):''}</div></div>`).join('')||'<p class="muted">Участников пока нет.</p>'}</div></section>`+
   `<div><section class="card"><h2>Пригласить бригадира</h2><label class="field">Роль<select id="invite-role"><option value="foreman">Бригадир</option><option value="chief">Главный бригадир</option></select></label>${action('Создать приглашение','invite','primary')}${state.links?.kind==='invite'?linksView():''}</section>
 </div>`;
 }
+function dwLinksView() {
+  const links=state.dwLinks;
+  const winery=links.wineries.find(w=>w.tenant_id===state.dwTenant);
+  let content=hero(links.profile.full_name,'Привязки к DW')+action('Назад к команде','dw-close','quiet');
+  if(!winery)return content+links.wineries.map(w=>`<section class="card" style="margin-top:12px"><h2>${esc(w.tenant_name)}</h2><p>${w.dw_person_id?esc(w.full_name||'Сотрудник DW')+' · ID '+esc(w.dw_person_id):'Не привязан'}</p>${action(w.dw_person_id?'Заменить кликер':'Выбрать кликер','dw-pick','primary',`data-tenant="${esc(w.tenant_id)}"`)}</section>`).join('')+'<p class="muted">Для каждой винодельни — отдельный выбор.</p>';
+  const people=(state.dwCandidates||[]).filter(p=>p.tenant_id===winery.tenant_id);
+  return content+`<section class="card" style="margin-top:12px"><h2>${esc(winery.tenant_name)}</h2>${action('К винодельням','dw-wineries','quiet')}<form id="dw-load"><label class="field">Дата работ<input type="date" name="day" required max="${today()}" value="${esc(state.dwDay||today())}"></label><button class="btn">Загрузить сотрудников DW</button></form><label class="field">Имя или номер кликера<input id="dw-search" type="search" placeholder="Поиск по имени или ID"></label><div class="list">${people.map(p=>`<div class="list-row" data-dw-search="${esc((p.full_name+' '+p.dw_person_id).toLowerCase())}"><div><strong>${esc(p.full_name)}</strong><small>ID DW: ${esc(p.dw_person_id)} · ${number(p.hectares)} га${p.linked_profile?' · Привязан: '+esc(p.linked_profile.full_name):''}</small></div>${action('Выбрать','dw-save','primary',`data-person="${esc(p.dw_person_id)}" ${p.linked_profile&&p.linked_profile.id!==links.profile.id?'disabled':''}`)}</div>`).join('')||'<p class="muted">Загрузите табель за день, когда работал сотрудник. Если строк нет, выберите другую дату.</p>'}</div></section>`;
+}
 function profileView() {
   return hero('Профиль',state.me.profile.full_name+' · '+roles[state.me.profile.role])+
+    `<section class="card"><h2>Моя выработка</h2><p class="muted">Отчёт придёт вам в личный чат с ботом. Доступна только выработка привязанных к вам кликеров.</p><form id="my-production-report"><label class="field">Дата<input name="day" type="date" required max="${today()}" value="${esc(state.personalReportDay||today())}"></label><button class="btn primary">Отправить себе отчёт</button></form>${state.personalReportResult?`<p role="status">${esc(state.personalReportResult)}</p>`:''}</section>`+
     (isChief()?`<section class="card" style="margin-top:13px"><h2>Тестовый отчёт в чат</h2><p class="muted">Обе винодельни, без оплаты. Сообщение будет помечено как тестовое.</p><form id="test-team-report"><label class="field">Дата<input name="day" type="date" required max="${today()}" value="${esc(state.reportDate||today())}"></label><button class="btn primary">Отправить тестовый отчёт</button></form>${state.testReportResult?`<p role="status">${esc(state.testReportResult)}</p>`:''}</section>`:'')+
     `<section class="card" style="margin-top:13px"><h2>Telegram и MAX — один профиль</h2><p class="muted">Откройте бота во втором мессенджере и выберите «Связать по номеру телефона». Затем подтвердите запрос здесь. Код не нужен.</p>
     ${action('Обновить запросы','phone-refresh','quiet')}
@@ -315,6 +325,18 @@ async function handle(name,data) {
   if(name==='weather'){await api('/weather/refresh','POST');toast('Прогноз обновлён');await loadPage();return;}
   if(name==='personal-inbox')state.personalInbox=await api('/demo/messages');
   if(name==='team-refresh'){await loadPage();return;}
+  if(name==='dw-open'){state.dwLinks=await api('/dw/profile-links/'+data.id);state.dwTenant=null;state.dwCandidates=[];render();return;}
+  if(name==='dw-close'){state.dwLinks=null;state.dwCandidates=[];render();return;}
+  if(name==='dw-pick'){state.dwTenant=data.tenant;state.dwCandidates=[];render();return;}
+  if(name==='dw-wineries'){state.dwTenant=null;state.dwCandidates=[];render();return;}
+  if(name==='dw-save'){
+    const winery=state.dwLinks.wineries.find(w=>w.tenant_id===state.dwTenant);
+    const person=state.dwCandidates.find(p=>p.tenant_id===state.dwTenant&&p.dw_person_id===data.person);
+    if(!person)return;
+    if(!await ask('Сохранить привязку?',state.dwLinks.profile.full_name+' → '+winery.tenant_name+' → '+person.full_name+' (ID '+person.dw_person_id+').'+(winery.dw_person_id?' Текущая привязка будет заменена.':''),'Сохранить'))return;
+    await api('/dw/profile-links/'+state.dwLinks.profile.id,'PUT',{tenant_id:state.dwTenant,dw_person_id:person.dw_person_id,day:state.dwDay});
+    state.dwLinks=await api('/dw/profile-links/'+state.dwLinks.profile.id);state.dwTenant=null;state.dwCandidates=[];render();toast('Привязка сохранена');return;
+  }
   if(name==='team-role'){
     const person=state.team.find(p=>p.id===Number(data.id));
     if(!person)return;
@@ -348,6 +370,7 @@ root.addEventListener('click',event=>{
 });
 root.addEventListener('change',event=>{
   const input=event.target;
+  if(input.closest('#dw-load')){state.dwDay=input.value;state.dwCandidates=[];render();return;}
   if(input.id==='demo-role')perform(input,()=>demo(input.value));
   if(input.id==='shift-foreman')perform(input,async()=>{
     const day=selected();
@@ -359,10 +382,29 @@ root.addEventListener('change',event=>{
     toast(assigned===state.me.profile.id?'Вы назначены ответственным бригадиром':assigned?'Бригадир назначен':'Назначение снято');
   });
 });
+root.addEventListener('input',event=>{
+  if(event.target.id==='dw-search'){
+    const query=event.target.value.toLowerCase().trim();
+    root.querySelectorAll('[data-dw-search]').forEach(row=>{row.style.display=row.dataset.dwSearch.includes(query)?'':'none';});
+  }
+  if(event.target.id==='team-search'){
+    const query=event.target.value.toLowerCase().trim();
+    root.querySelectorAll('[data-team-search]').forEach(row=>{row.style.display=row.dataset.teamSearch.includes(query)?'':'none';});
+  }
+});
 root.addEventListener('submit',event=>{
   event.preventDefault();
   const data=Object.fromEntries(new FormData(event.target));
   perform(event.submitter,async()=>{
+    if(event.target.id==='dw-load'){
+      state.dwDay=data.day;state.dwCandidates=(await api('/dw/people?day='+encodeURIComponent(data.day))).people;render();return;
+    }
+    if(event.target.id==='my-production-report'){
+      state.personalReportDay=data.day;
+      const result=await api('/my-production-report','POST',{day:data.day});
+      const labels={pending:'Отчёт поставлен в очередь. Он придёт в личный чат с ботом.',sent:'Этот отчёт уже отправлен вам в личный чат.',sending:'Отправка выполняется.',uncertain:'Проверьте личный чат. Результат отправки неизвестен.',rejected:'Не удалось доставить отчёт. Проверьте, что бот не заблокирован.'};
+      state.personalReportResult=labels[result.status]||result.status;render();return;
+    }
     if(event.target.id==='test-team-report'){
       state.reportDate=data.day;
       if(!await ask('Отправить тестовый отчёт?','Дата: '+data.day+'. Данные обеих виноделен будут отправлены в настроенный чат без денег.','Отправить'))return;
