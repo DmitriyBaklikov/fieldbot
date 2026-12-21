@@ -71,6 +71,7 @@ class DayUpdate(BaseModel):
 class DWPersonLink(BaseModel):
     tenant_id: str = Field(default='',pattern=r'^\d{0,20}$')
     dw_person_id: str = Field(pattern=r'^\d{1,20}$')
+    day: str | None = Field(default=None,pattern=r'^\d{4}-\d{2}-\d{2}$')
 
 class ShiftDetails(BaseModel):
     meeting_place: str = Field(default='',max_length=300)
@@ -429,6 +430,27 @@ def create_app(config=None):
         return [dict(row) for row in db.execute(
             'SELECT id,full_name,role FROM profiles ORDER BY full_name,id')]
 
+    @app.post('/api/my-production-report')
+    def my_production_report(data: TestTeamReport,who=Depends(identity),db=Depends(database)):
+        from .personal_report import queue_personal
+        owner=crew.profile(db,who)
+        crew.shift_date(data.day)
+        if data.day>now().date().isoformat():
+            raise HTTPException(409,'Выберите сегодняшнюю или прошедшую дату')
+        return queue_personal(db,real_dw,data.day,owner,who)
+
+    @app.get('/api/dw/profile-links/{profile_id}')
+    def profile_links(profile_id:int,owner=Depends(chief),db=Depends(database)):
+        person=db.execute('SELECT id,full_name FROM profiles WHERE id=?',(profile_id,)).fetchone()
+        if not person:raise HTTPException(404,'Профиль не найден')
+        from .digital_winery import TENANT_NAMES
+        links={r['tenant_id']:r['dw_person_id'] for r in db.execute(
+            'SELECT tenant_id,dw_person_id FROM dw_tenant_person_links WHERE profile_id=?',(profile_id,))}
+        return {'profile':dict(person),'wineries':[
+            {'tenant_id':t,'tenant_name':TENANT_NAMES.get(t,t),'dw_person_id':links.get(t),
+             'full_name':setting(db,f'dw-link-name:{profile_id}:{t}') if links.get(t) else None}
+            for t in config.dw_tenant_id.split(',')]}
+
     @app.put('/api/team/{profile_id}/role')
     def team_role(profile_id: int,data: TeamRole,owner=Depends(chief),db=Depends(database)):
         from .db import atomic
@@ -642,12 +664,24 @@ def create_app(config=None):
         return real_dw.report_daily(day)
 
     @app.get('/api/dw/people',tags=['Digital Winery'])
-    def dw_people(day: str,owner=Depends(chief)):
+    def dw_people(day: str,owner=Depends(chief),db=Depends(database)):
         crew.shift_date(day)
-        return {'day':day,'people':real_dw.people(day)}
+        linked={(r['tenant_id'],r['dw_person_id']):dict(r) for r in db.execute(
+            'SELECT l.tenant_id,l.dw_person_id,p.id,p.full_name FROM dw_tenant_person_links l JOIN profiles p ON p.id=l.profile_id')}
+        people=real_dw.people(day)
+        for person in people:
+            binding=linked.get((person.get('tenant_id',config.dw_tenant_id),person['dw_person_id']))
+            person['linked_profile']=binding
+        return {'day':day,'people':people}
 
     @app.put('/api/dw/profile-links/{profile_id}',tags=['Digital Winery'])
     def dw_profile_link(profile_id: int,data: DWPersonLink,owner=Depends(chief),db=Depends(database)):
+        selected=None
+        if data.day:
+            crew.shift_date(data.day)
+            selected=next((p for p in real_dw.people(data.day)
+                if p.get('tenant_id',config.dw_tenant_id)==data.tenant_id and p['dw_person_id']==data.dw_person_id),None)
+            if not selected:raise HTTPException(409,'Сотрудник отсутствует в табеле выбранной винодельни за эту дату')
         if ',' in config.dw_tenant_id:
             if data.tenant_id not in config.dw_tenant_id.split(','):
                 raise HTTPException(400,'Укажите tenant_id одной из подключённых виноделен')
@@ -660,6 +694,7 @@ def create_app(config=None):
                     raise HTTPException(409,'Работник этой винодельни уже связан с другим профилем')
                 db.execute('INSERT INTO dw_tenant_person_links VALUES(?,?,?) ON CONFLICT(profile_id,tenant_id) DO UPDATE SET dw_person_id=excluded.dw_person_id',
                            (profile_id,data.tenant_id,data.dw_person_id))
+                save_setting(db,f'dw-link-name:{profile_id}:{data.tenant_id}',selected['full_name'] if selected else '')
             return {'profile_id':profile_id,'tenant_id':data.tenant_id,'dw_person_id':data.dw_person_id}
         with atomic(db):
             if not db.execute('SELECT 1 FROM profiles WHERE id=?',(profile_id,)).fetchone():
