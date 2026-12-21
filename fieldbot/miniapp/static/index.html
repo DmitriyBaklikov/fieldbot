@@ -20,5 +20,18 @@
   <div id="app"><div class="loading" role="status">Загружаем смены…</div></div>
   <div id="toast" aria-live="polite"></div>
   <dialog id="dialog"></dialog>
+  <script>
+    (function(){
+      function recover(){
+        var app=document.getElementById('app');
+        if(app&&app.querySelector('.loading')){
+          app.innerHTML='<main class="entry"><h1>Винолог</h1><p>Загрузка не завершилась. Проверьте интернет и обновите Telegram, затем повторите попытку.</p><button class="btn primary" id="reload-app">Повторить загрузку</button></main>';
+          document.getElementById('reload-app').onclick=function(){location.reload();};
+        }
+      }
+      window.addEventListener('error',recover);
+      window.setTimeout(recover,55000);
+    })();
+  </script>
 </body>
 </html>
