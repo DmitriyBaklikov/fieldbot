@@ -229,7 +229,7 @@ def create_app(config=None):
                          lambda _: '<style>'+(STATIC/'style.css').read_text(encoding='utf-8')+'</style>', mobile_html)
     mobile_html = re.sub(r'<script type="module" src="/assets/app.js[^"]*"></script>', '', mobile_html)
     mobile_js = (STATIC/'app.js').read_text(encoding='utf-8').replace('</script', '<\\/script')
-    mobile_html = mobile_html.replace('</body>', '<script type="module">'+mobile_js+'</script></body>')
+    mobile_html = mobile_html.replace('</body>', '<script>'+mobile_js+'</script></body>')
 
     @app.middleware('http')
     async def http_journal(request: Request, call_next):
@@ -437,7 +437,7 @@ def create_app(config=None):
         crew.shift_date(data.day)
         if data.day>now().date().isoformat():
             raise HTTPException(409,'Выберите сегодняшнюю или прошедшую дату')
-        return queue_personal(db,real_dw,data.day,owner,who)
+        return queue_personal(db,real_dw,data.day,owner,who,messenger)
 
     @app.get('/api/dw/profile-links/{profile_id}')
     def profile_links(profile_id:int,owner=Depends(chief),db=Depends(database)):

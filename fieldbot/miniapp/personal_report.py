@@ -7,7 +7,7 @@ from .crew import enqueue
 from .db import atomic
 
 
-def queue_personal(db,dw,day,owner,identity):
+def queue_personal(db,dw,day,owner,identity,messenger=None):
     account=db.execute('SELECT private_chat FROM accounts WHERE platform=? AND remote_id=?',identity).fetchone()
     if not account or not account['private_chat']:
         raise HTTPException(409,'Сначала запустите бота в личном чате')
@@ -38,5 +38,7 @@ def queue_personal(db,dw,day,owner,identity):
     key=f'personal-request:{owner["id"]}:{identity[0]}:{identity[1]}:{day}:{fingerprint}'
     with atomic(db):
         enqueue(db,key,identity,body,report_day=day,report_view='worker:manual')
+    if messenger is not None:
+        messenger.deliver(db,only_key=key)
     record=db.execute('SELECT status FROM outbox WHERE key=?',(key,)).fetchone()
     return {'status':record['status']}
