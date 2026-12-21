@@ -38,6 +38,7 @@ class DWLinkTests(unittest.TestCase):
         with open_db(self.path) as db:
             db.execute('UPDATE accounts SET private_chat=1')
             db.execute('INSERT INTO dw_tenant_person_links VALUES(?,?,?)',(self.worker,'56','192'))
+            db.execute("INSERT INTO outbox(key,platform,remote_id,body) VALUES('unrelated','demo','other','Не отправлять')")
         payload={'wineries':[{'date':self.today,'tenant_id':t,'tenant_name':t,'people':[
             {'dw_person_id':pid,'hectares':ha} for pid,ha in [('192','1.23'),('999','99')]]} for t in ('56','57')]}
         with patch('fieldbot.miniapp.digital_winery.DigitalWineryGroup.report_daily',return_value=payload):
@@ -46,6 +47,8 @@ class DWLinkTests(unittest.TestCase):
                 self.assertEqual(r.status_code,200,r.text)
         with open_db(self.path) as db:
             rows=db.execute("SELECT body FROM outbox WHERE key LIKE 'personal-request:%'").fetchall()
+            self.assertEqual(db.execute("SELECT status FROM outbox WHERE key LIKE 'personal-request:%'").fetchone()['status'],'sent')
+            self.assertEqual(db.execute("SELECT status FROM outbox WHERE key='unrelated'").fetchone()['status'],'pending')
         self.assertEqual(len(rows),1)
         self.assertIn('1,23',rows[0]['body'])
         self.assertNotIn('99',rows[0]['body'])

@@ -25,7 +25,7 @@ async function api(url, method='GET', body) {
   const attempts=repeatable?2:1;
   for(let attempt=0;attempt<attempts;attempt++){
     const controller=new AbortController();
-    const timeout=setTimeout(()=>controller.abort(),25000);
+    const timeout=setTimeout(()=>controller.abort(),url==='/my-production-report'?70000:25000);
     let response,data,transportError;
     try {
       response=await fetch('/api'+url,{method,headers,signal:controller.signal,
@@ -94,7 +94,8 @@ function shell(content) {
   if(me.role==='chief')nav.push(['team','♙','Команда']);
   nav.push(['profile','○','Профиль']);
   return `<div class="shell">
-    <header class="app-header">
+    <header class="app-header ${state.page!=='calendar'||state.dwLinks?'has-back':' '}">
+      ${state.page!=='calendar'||state.dwLinks?'<button class="btn app-back" data-action="app-back" aria-label="Назад">←</button>':''}
       <div class="brand"><span class="mark" aria-hidden="true">◈</span> Винолог</div>
       <button class="header-profile" data-action="navigate" data-page="profile" aria-label="Открыть профиль ${esc(shortName(me.full_name))}"><span class="avatar" aria-hidden="true">${esc(initials(me.full_name))}</span><span><b>${esc(shortName(me.full_name))}</b><small>${esc(roles[me.role])}</small></span></button>
       ${state.me.demo?`<label class="demo-control" for="demo-role">Тестовая роль<select id="demo-role" aria-label="Демонстрационная роль">${Object.entries(roles).map(([key,title])=>`<option value="${key}" ${key===me.role?'selected':''}>${title}</option>`).join('')}<option value="guest">Регистрация рабочего</option></select></label>`:''}
@@ -270,10 +271,19 @@ function entry() {
   </section></main>`;
 }
 function render() {
+  const tgBack=window.Telegram?.WebApp?.BackButton;
+  if(state.page!=='calendar'||state.dwLinks)tgBack?.show();else tgBack?.hide();
   if(!state.me?.profile){root.innerHTML=entry();return;}
   root.innerHTML=shell(({calendar:calendarView,mine:mineView,team:teamView,profile:profileView})[state.page]());
 }
 async function handle(name,data) {
+  if(name==='app-back'){
+    if(state.page==='team'&&state.dwLinks){
+      if(state.dwTenant){state.dwTenant=null;state.dwCandidates=[];}else state.dwLinks=null;
+      render();window.scrollTo(0,0);return;
+    }
+    state.page='calendar';render();await loadPage();window.scrollTo(0,0);return;
+  }
   if(name==='retry-start'){
     root.innerHTML='<div class="loading" role="status">Повторяем подключение…</div>';
     try {await start();}catch(error){showStartupError(error);}return;
@@ -400,9 +410,9 @@ root.addEventListener('submit',event=>{
       state.dwDay=data.day;state.dwCandidates=(await api('/dw/people?day='+encodeURIComponent(data.day))).people;render();return;
     }
     if(event.target.id==='my-production-report'){
-      state.personalReportDay=data.day;
+      state.personalReportDay=data.day;state.personalReportResult='Получаем вашу выработку из DW и отправляем в личный чат…';render();
       const result=await api('/my-production-report','POST',{day:data.day});
-      const labels={pending:'Отчёт поставлен в очередь. Он придёт в личный чат с ботом.',sent:'Этот отчёт уже отправлен вам в личный чат.',sending:'Отправка выполняется.',uncertain:'Проверьте личный чат. Результат отправки неизвестен.',rejected:'Не удалось доставить отчёт. Проверьте, что бот не заблокирован.'};
+      const labels={pending:'Бот пока не доставил отчёт. Попробуйте позже; повтор не создаст копию.',sent:'Отчёт доставлен в ваш личный чат с ботом.',sending:'Бот отправляет отчёт. Проверьте личный чат через несколько секунд.',uncertain:'Бот не подтвердил доставку. Проверьте личный чат; повторная отправка отключена во избежание дубля.',rejected:'Сообщение не доставлено. Откройте личный чат с ботом, нажмите /start и проверьте, что бот не заблокирован.'};
       state.personalReportResult=labels[result.status]||result.status;render();return;
     }
     if(event.target.id==='test-team-report'){
@@ -430,7 +440,7 @@ async function start() {
   const hash=new URLSearchParams(location.hash.slice(1));
   if(tg?.initData||hash.get('tgWebAppData')){platform='telegram';init=tg?.initData||hash.get('tgWebAppData');}
   else if(max?.initData||hash.get('WebAppData')){platform='max';init=max?.initData||hash.get('WebAppData');}
-  const ready=()=>{window.Telegram?.WebApp?.ready();window.Telegram?.WebApp?.expand();window.WebApp?.ready?.();};
+  const ready=()=>{window.Telegram?.WebApp?.ready();window.Telegram?.WebApp?.expand();window.WebApp?.ready?.();const back=window.Telegram?.WebApp?.BackButton;if(back){back.offClick(goBack);back.onClick(goBack);if(state.page!=='calendar'||state.dwLinks)back.show();else back.hide();}};
   ready();window.addEventListener('messenger-sdk-ready',ready,{once:true});
   if(platform){
     const session=await api('/bootstrap','POST',{platform,init_data:init});
@@ -453,4 +463,6 @@ async function start() {
 function showStartupError(error){
   root.innerHTML=`<main class="entry"><h1>Полевые смены</h1><p class="muted">${esc(error.message)}</p>${action('Повторить загрузку','retry-start','primary')}</main>`;
 }
+function goBack(){perform(null,()=>handle('app-back',{}));}
+window.addEventListener('error',event=>{if(!state.me)showStartupError(new Error('Не удалось запустить приложение. Обновите Telegram и повторите загрузку.'));});
 start().catch(showStartupError);

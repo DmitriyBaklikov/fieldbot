@@ -172,7 +172,7 @@ class Messengers:
             thread.start()
             self.threads.append(thread)
 
-    def deliver(self, db):
+    def deliver(self, db, only_key=None):
         # Old drafts must not direct people to the removed report-review section.
         db.execute("UPDATE outbox SET status='cancelled' WHERE key LIKE 'report-draft:%' "
                    "AND status IN ('pending','sending','uncertain')")
@@ -181,7 +181,7 @@ class Messengers:
                    "AND status IN ('pending','sending','uncertain')")
         for platform in (('demo',) if self.config.demo else self.clients):
             rows = db.execute("SELECT * FROM outbox WHERE status='pending' AND retry_at<=? AND platform=? "
-                              'ORDER BY rowid LIMIT 8',(int(time()),platform)).fetchall()
+                              'AND (? IS NULL OR key=?) ORDER BY rowid LIMIT 8',(int(time()),platform,only_key,only_key)).fetchall()
             for row in rows:
                 with atomic(db):
                     if not db.execute("UPDATE outbox SET status='sending',attempts=attempts+1 WHERE key=? AND status='pending'",
