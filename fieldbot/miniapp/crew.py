@@ -219,6 +219,7 @@ def release(db, person, day):
     if not row:
         fail(409, 'Запись на смену не найдена')
     db.execute('DELETE FROM reservations WHERE day=? AND profile_id=?',(day,person))
+    db.execute("UPDATE outbox SET status='cancelled' WHERE key LIKE ? AND status='pending'",(f'confirm-shift:{day}:{person}:%',))
     if row['state'] == 'booked' and day > now().date().isoformat():
         queued = [r[0] for r in db.execute("SELECT profile_id FROM reservations WHERE day=? AND state='queued'",(day,))]
         notify(db,'vacancy:'+day+now().isoformat(),queued,

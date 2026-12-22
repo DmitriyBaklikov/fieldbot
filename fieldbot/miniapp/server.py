@@ -65,6 +65,9 @@ class Code(BaseModel):
 class TestTeamReport(BaseModel):
     day: str = Field(pattern=r'^\d{4}-\d{2}-\d{2}$')
 
+class ShiftConfirmation(BaseModel):
+    answer: Literal['confirmed','declined']
+
 class DayUpdate(BaseModel):
     state: Literal['open','closed']
 
@@ -200,6 +203,16 @@ def create_app(config=None):
                 log.error('Scheduled collection failed')
             messenger.stop_event.wait(25)
 
+    def confirmation_loop():
+        from . import confirmations
+        while not messenger.stop_event.is_set():
+            try:
+                with open_db(config.db_path) as db:
+                    confirmations.scheduled(db,now())
+            except Exception:
+                log.error('Shift confirmation scheduling failed')
+            messenger.stop_event.wait(15)
+
     def delivery_loop():
         while not messenger.stop_event.is_set():
             try:
@@ -213,7 +226,7 @@ def create_app(config=None):
     async def lifespan(app):
         if config.background:
             messenger.start()
-            for loop in (scheduled_loop,delivery_loop):
+            for loop in (scheduled_loop,delivery_loop,confirmation_loop):
                 Thread(target=loop,daemon=True).start()
         yield
         messenger.stop_event.set()
@@ -429,6 +442,29 @@ def create_app(config=None):
     def team(owner=Depends(chief),db=Depends(database)):
         return [dict(row) for row in db.execute(
             'SELECT id,full_name,role FROM profiles ORDER BY full_name,id')]
+
+    @app.get('/api/my-confirmations')
+    def my_confirmations(who=Depends(identity),db=Depends(database)):
+        from . import confirmations
+        return confirmations.mine(db,crew.profile(db,who)['id'])
+
+    @app.get('/api/team-confirmations')
+    def team_confirmations(day:str,owner=Depends(chief),db=Depends(database)):
+        from . import confirmations
+        crew.shift_date(day)
+        return confirmations.view(db,day)
+
+    @app.post('/api/team-confirmations/{day}/request')
+    def request_confirmations(day:str,owner=Depends(chief),db=Depends(database)):
+        from . import confirmations
+        return confirmations.request(db,day)
+
+    @app.post('/api/my-confirmations/{day}')
+    def answer_confirmation(day:str,data:ShiftConfirmation,who=Depends(identity),db=Depends(database)):
+        from . import confirmations
+        result=confirmations.respond(db,crew.profile(db,who)['id'],day,data.answer)
+        if data.answer=='declined':sync_shift(db,day)
+        return result
 
     @app.post('/api/my-production-report')
     def my_production_report(data: TestTeamReport,who=Depends(identity),db=Depends(database)):
