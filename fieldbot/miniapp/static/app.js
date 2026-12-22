@@ -73,7 +73,11 @@ async function loadPage() {
     await Promise.all([loadCalendar(),isChief()&&!state.foremen.length?api('/foremen').then(rows=>{state.foremen=rows;}):Promise.resolve()]);
     if(state.page==='calendar')await loadRoster();
   }
-  if(state.page==='team' && isChief())state.team=await api('/team');
+  if(state.page==='team' && isChief()){
+    state.confirmDay=state.confirmDay||new Date(d(today()).getTime()+86400000).toISOString().slice(0,10);
+    [state.team,state.teamConfirmations]=await Promise.all([api('/team'),api('/team-confirmations?day='+state.confirmDay)]);
+  }
+  state.confirmations=await api('/my-confirmations');
   if(state.page==='profile')state.phoneLinks=await api('/phone-links');
   render();
 }
@@ -100,7 +104,7 @@ function shell(content) {
       <button class="header-profile" data-action="navigate" data-page="profile" aria-label="Открыть профиль ${esc(shortName(me.full_name))}"><span class="avatar" aria-hidden="true">${esc(initials(me.full_name))}</span><span><b>${esc(shortName(me.full_name))}</b><small>${esc(roles[me.role])}</small></span></button>
       ${state.me.demo?`<label class="demo-control" for="demo-role">Тестовая роль<select id="demo-role" aria-label="Демонстрационная роль">${Object.entries(roles).map(([key,title])=>`<option value="${key}" ${key===me.role?'selected':''}>${title}</option>`).join('')}<option value="guest">Регистрация рабочего</option></select></label>`:''}
     </header>
-    <main class="main">${content}</main>
+    <main class="main">${confirmationCards()}${content}</main>
     <nav class="nav" aria-label="Разделы">${nav.map(([key,icon,title])=>`<button data-action="navigate" data-page="${key}" ${key===state.page?'aria-current="page"':''}><span class="nav-icon" aria-hidden="true">${icon}</span><span class="nav-label">${title}</span></button>`).join('')}</nav>
   </div>`;
 }
@@ -225,9 +229,17 @@ function linksView() {
     ${state.me.demo&&links.kind==='invite'?`<a class="btn" target="_blank" rel="noopener" href="?demo_invite=${encodeURIComponent(links.code)}">Открыть тестовое приглашение</a>`:''}
     ${state.me.demo&&links.kind==='subscription'?action('Подключить тестового заказчика','demo-client','primary'):''}</div></div>`;
 }
+const confirmationLabels={pending:'Ожидает подтверждения',confirmed:'Подтвердил',declined:'Отказался',cancelled:'Отменил запись',not_requested:'Запрос ещё не отправлен'};
+function confirmationCards(){
+  return (state.confirmations||[]).map(c=>`<section class="card" style="margin-bottom:12px"><h2>Выход ${esc(short(c.day))}</h2><p>${esc(confirmationLabels[c.status])}</p>${c.status==='pending'?`<p class="muted">Подтвердите, что выйдете на смену. При отказе запись отменяется.</p><div class="actions">${action('Выйду','confirm-shift','primary',`data-day="${c.day}" data-answer="confirmed"`)}${action('Не выйду','confirm-shift','danger',`data-day="${c.day}" data-answer="declined"`)}</div>`:''}</section>`).join('');
+}
+function teamConfirmationView(){
+  const rows=state.teamConfirmations?.people||[];
+  return `<section class="card" style="margin-bottom:16px"><h2>Подтверждение выхода</h2><p class="muted">Ежедневно в 18:00 МСК запрашиваем подтверждение на завтра.</p><form id="confirmation-day"><label class="field">Дата смены<input name="day" type="date" required value="${esc(state.confirmDay||today())}"></label><button class="btn">Показать статусы</button></form><p>${['confirmed','pending','declined'].map(status=>esc(confirmationLabels[status])+': '+rows.filter(p=>p.status===status).length).join(' · ')}</p><div class="list">${rows.map(p=>`<div class="list-row"><div><strong>${esc(p.full_name)}</strong><small>${esc(confirmationLabels[p.status])}${p.reachable===false?' · Нет личного чата с ботом':''}</small></div></div>`).join('')||'<p class="muted">На эту смену никто не записан.</p>'}</div><p class="muted">Временная кнопка для проверки рассылки в любое время. Повтор не создаёт дублей.</p>${action('Запросить подтверждения сейчас','request-confirmations','primary')}</section>`;
+}
 function teamView() {
   if(state.dwLinks)return dwLinksView();
-  return hero('Команда','Участники, роли и приглашения в бригаду.')+
+  return hero('Команда','Участники, роли и приглашения в бригаду.')+teamConfirmationView()+
   `<section class="card" style="margin-bottom:16px"><div class="section-head"><h2>Участники команды</h2>${action('Обновить','team-refresh','quiet')}</div>
   <p class="muted">Главный бригадир может повышать участников. Новый главный бригадир также сможет управлять ролями команды.</p><label class="field">Найти работника<input id="team-search" type="search" placeholder="Имя работника"></label>
   <div class="list">${state.team.map(p=>`<div class="list-row" data-team-search="${esc(p.full_name.toLowerCase())}"><div><strong>${esc(p.full_name)}${p.id===state.me.profile.id?' (вы)':''}</strong><small>${roles[p.role]} · № ${p.id}</small></div>
@@ -277,6 +289,15 @@ function render() {
   root.innerHTML=shell(({calendar:calendarView,mine:mineView,team:teamView,profile:profileView})[state.page]());
 }
 async function handle(name,data) {
+  if(name==='request-confirmations'){
+    state.confirmDay=document.querySelector('#confirmation-day input[name="day"]').value;
+    if(!await ask('Запросить подтверждения?', 'Участники, записанные на '+state.confirmDay+', получат запрос в личном чате с ботом.','Запустить'))return;
+    const result=await api('/team-confirmations/'+state.confirmDay+'/request','POST');await loadPage();toast('Новых запросов: '+result.requested);return;
+  }
+  if(name==='confirm-shift'){
+    if(data.answer==='declined'&&!await ask('Отказаться от смены?','Запись будет отменена, место освободится.','Не выйду'))return;
+    await api('/my-confirmations/'+data.day,'POST',{answer:data.answer});await loadPage();toast('Ответ сохранён');return;
+  }
   if(name==='app-back'){
     if(state.page==='team'&&state.dwLinks){
       if(state.dwTenant){state.dwTenant=null;state.dwCandidates=[];}else state.dwLinks=null;
@@ -406,6 +427,7 @@ root.addEventListener('submit',event=>{
   event.preventDefault();
   const data=Object.fromEntries(new FormData(event.target));
   perform(event.submitter,async()=>{
+    if(event.target.id==='confirmation-day'){state.confirmDay=data.day;await loadPage();return;}
     if(event.target.id==='dw-load'){
       state.dwDay=data.day;state.dwCandidates=(await api('/dw/people?day='+encodeURIComponent(data.day))).people;render();return;
     }
@@ -450,6 +472,7 @@ async function start() {
     state.token=session.token;state.me=session.me;state.foremen=session.foremen;
     if(session.calendar){state.dates=session.calendar.dates;state.capacity=session.calendar.capacity;state.selected=today();}
     render();
+    if(state.me.profile)api('/my-confirmations').then(items=>{state.confirmations=items;render();}).catch(()=>{});
   } else if((await api('/health')).demo) {
     const invitation=new URLSearchParams(location.search).get('demo_invite');
     if(invitation){
